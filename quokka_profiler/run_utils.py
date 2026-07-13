@@ -7,13 +7,21 @@ from .utils import pick
 
 
 # Mirrors the presets in scripts/bash/quokka.
+# The third element is the GPU backend string, or None for cpu-only builds.
+# For gpu presets the backend is resolved at build time from config.GPU_BACKEND.
 PRESETS: Dict[str, Tuple[int, str, Optional[str]]] = {
-    "1d":       (1, "Release", None),
-    "2d":       (2, "Release", None),
-    "3d":       (3, "Release", None),
-    "1d-debug": (1, "Debug",   None),
-    "2d-debug": (2, "Debug",   None),
-    "3d-debug": (3, "Debug",   None),
+    "1d":           (1, "Release", None),
+    "2d":           (2, "Release", None),
+    "3d":           (3, "Release", None),
+    "1d-debug":     (1, "Debug",   None),
+    "2d-debug":     (2, "Debug",   None),
+    "3d-debug":     (3, "Debug",   None),
+    "1d-gpu":       (1, "Release", "GPU"),
+    "2d-gpu":       (2, "Release", "GPU"),
+    "3d-gpu":       (3, "Release", "GPU"),
+    "1d-gpu-debug": (1, "Debug",   "GPU"),
+    "2d-gpu-debug": (2, "Debug",   "GPU"),
+    "3d-gpu-debug": (3, "Debug",   "GPU"),
 }
 
 

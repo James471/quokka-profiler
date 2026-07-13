@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -18,6 +19,7 @@ class CmakeEdit:
     """A named transformation applied to a problem's CMakeLists.txt at build time."""
     label: str
     fn: Callable[[str], str] = field(repr=False)
+    cmake_args: Dict[str, str] = field(default_factory=dict)
 
     def apply(self, text: str) -> str:
         return self.fn(text)
@@ -60,6 +62,7 @@ class Run:
     preset: str = "1d"                                              # build preset, e.g. "1d", "3d"
     cmake_edits: List[CmakeEdit] = field(default_factory=list)
     runtime_params: RuntimeParams = field(default_factory=lambda: RuntimeParams(label="default"))
+    launcher: Optional[str] = None                                  # e.g. "srun -N 1 -n 1 -c 8 --gres=gpu:1"
     exe: Optional[Path] = field(default=None, init=False, repr=False)
 
     @property
@@ -192,13 +195,21 @@ class Run:
             link.unlink()
             print(f"[uninstall] {link}")
 
-    def build(self, problems_dir: Path, jobs: int = 6, verbose: int = 0) -> bool:
+    def build(self, problems_dir: Path, jobs: int = 6, verbose: int = 0,
+              cmake_extra_args: Optional[Dict[str, str]] = None,
+              gpu_backend: Optional[str] = None) -> bool:
         """
         Build the problem into _build_dir.  For cmake-edited variants, writes
         the renamed sources into _src_dir, installs a symlink into problems_dir,
         and reconfigures CMake so the new target is discovered.  Populates
         self.exe on success.  Returns True on success.
 
+        cmake_extra_args: extra -D flags appended after preset flags (e.g.
+            {"HDF5_ROOT": "$PAWSEY_HDF5_HOME"}).  Values are expanded via
+            os.path.expandvars before use.
+        gpu_backend: AMReX GPU backend string (e.g. "HIP", "CUDA") used when
+            the preset requests a GPU build (preset name ends in "-gpu" or
+            "-gpu-debug").  Ignored for cpu presets.
         verbose=0: print only errors.
         verbose=1: also print cmake configure and ninja build output.
         """
@@ -215,15 +226,32 @@ class Run:
 
         if self.cmake_edits:
             self._install(problems_dir, problem_name)
+            cache_file = build_dir / "CMakeCache.txt"
+            if cache_file.exists():
+                cache_file.unlink()
+                print(f"[cmake] Cleared CMakeCache.txt (source was edited)")
 
-        dim, build_type, gpu = PRESETS[self.preset]
+        dim, build_type, gpu_sentinel = PRESETS[self.preset]
         cmake_args = (
             f"cmake -B {build_dir} -S {quokka_root} -G Ninja"
             f" -DCMAKE_BUILD_TYPE={build_type}"
             f" -DAMReX_SPACEDIM={dim}"
         )
-        if gpu:
-            cmake_args += f" -DAMReX_GPU_BACKEND={gpu}"
+        if gpu_sentinel is not None:
+            if gpu_backend is None:
+                raise RuntimeError(
+                    f"Preset '{self.preset}' requires a GPU build but no gpu_backend "
+                    f"was supplied.  Set MACHINE and GPU_BACKENDS in config.toml, or "
+                    f"pass gpu_backend= explicitly."
+                )
+            cmake_args += f" -DAMReX_GPU_BACKEND={gpu_backend}"
+        if cmake_extra_args:
+            for key, val in cmake_extra_args.items():
+                expanded = os.path.expandvars(val)
+                cmake_args += f' -D{key}="{expanded}"'
+        for edit in self.cmake_edits:
+            for key, val in edit.cmake_args.items():
+                cmake_args += f' -D{key}="{val}"'
         print(f"[cmake] Configuring in {build_dir}  (preset={self.preset})")
         ret, out, err = run(cmake_args, cwd=build_dir)
         if verbose >= 1:
@@ -260,7 +288,10 @@ class Run:
         """Assemble the shell command for one execution."""
         assert self.exe is not None, "call build() before execute()"
         params = runtime_params if runtime_params is not None else self.runtime_params
-        return f"{self.exe} {self.input_file}{params.as_args()}"
+        exe_cmd = f"{self.exe} {self.input_file}{params.as_args()}"
+        if self.launcher:
+            return f"{self.launcher} {exe_cmd}"
+        return exe_cmd
 
     def execute(self, run_path: Path,
                 show: bool = False,

@@ -79,7 +79,9 @@ class Study:
                 num_runs: int = 3,
                 max_timesteps: Optional[int] = None,
                 jobs: int = 6,
-                verbose: int = 0) -> List[Dict]:
+                verbose: int = 0,
+                cmake_extra_args: Optional[Dict[str, str]] = None,
+                gpu_backend: Optional[str] = None) -> List[Dict]:
         """
         Execute every combination.  Returns a list of result dicts (one per
         combination), and writes the full list to
@@ -115,6 +117,7 @@ class Study:
                     preset=self.base_run.preset,
                     cmake_edits=cmake_edits,
                     runtime_params=runtime_params,
+                    launcher=self.base_run.launcher,
                 )
                 build_groups[fp] = variant
             else:
@@ -147,7 +150,8 @@ class Study:
             for fp, variant in build_groups.items():
                 if fp not in built:
                     print(f"\n[study/build] cmake variant: {fp}")
-                    ok = variant.build(problems_dir=problems_dir, jobs=jobs, verbose=verbose)
+                    ok = variant.build(problems_dir=problems_dir, jobs=jobs, verbose=verbose,
+                                       cmake_extra_args=cmake_extra_args, gpu_backend=gpu_backend)
                     built[fp] = ok
                     if not ok:
                         print(f"  Build failed for variant {fp} — skipping its combinations.")
